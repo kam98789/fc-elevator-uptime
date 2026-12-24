@@ -1,4 +1,5 @@
 {
-  "status": "unknown",
-  "consecutive_failures": 0
+  "status": "up",
+  "consecutive_failures": 0,
+  "last_heartbeat": "2026-12-24T10:27:26Z"
 }
