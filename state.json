@@ -1,8 +1,5 @@
 {
-  "status": "down",
-  "consecutive_failures": 2,
-  "last_heartbeat": "2026-12-24T10:27:26Z",
-  "down_since": "2026-12-24T10:48:38Z",
-  "issue_number": 2,
-  "issue_url": "https://github.com/kam98789/fc-elevator-uptime/issues/2"
+  "status": "up",
+  "consecutive_failures": 0,
+  "last_heartbeat": "2026-12-24T10:27:26Z"
 }
