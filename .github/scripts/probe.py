@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
-URL = os.environ.get("PROBE_URL", "https://fc-elevator.ru/health/")
+URL = (os.environ.get("PROBE_URL") or "").strip() or "https://fc-elevator.ru/health/"
 STATE_PATH = Path(os.environ.get("STATE_PATH", "state.json"))
 FAILURE_THRESHOLD = 2
 HEARTBEAT_DAYS = 6

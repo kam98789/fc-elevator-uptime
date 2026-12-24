@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+    inputs:
+      probe_url:
+        description: "Override probe URL (manual tests only)"
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -23,7 +28,7 @@ jobs:
 
       - name: Probe /health/ and create GitHub issue on failure
         env:
-          PROBE_URL: "https://fc-elevator.ru/health/"
+          PROBE_URL: ${{ inputs.probe_url }}
           GITHUB_TOKEN: ${{ github.token }}
           ALERT_ASSIGNEE: "kam98789"
         run: python3 .github/scripts/probe.py
