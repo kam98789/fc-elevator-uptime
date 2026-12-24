@@ -72,31 +72,28 @@ def probe() -> dict:
     }
 
 
-def send_telegram(text: str) -> None:
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-    if not token or not chat_id:
-        raise RuntimeError("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID не заданы")
-    payload = urllib.parse.urlencode({"chat_id": chat_id, "text": text}).encode()
+def _github_request(method: str, path: str, payload: dict | None = None) -> dict:
+    """Вызов GitHub Issues API от GITHUB_TOKEN workflow."""
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    repository = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    if not token or not repository:
+        raise RuntimeError("GITHUB_TOKEN / GITHUB_REPOSITORY не заданы")
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
     request = urllib.request.Request(
-        f"https://api.telegram.org/bot{token}/sendMessage", data=payload, method="POST"
+        f"https://api.github.com/repos/{repository}{path}",
+        data=data,
+        method=method,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "fc-elevator-github-uptime-probe/1.0",
+            "Content-Type": "application/json",
+        },
     )
-    try:
-        with urllib.request.urlopen(request, timeout=25) as response:
-            raw = response.read(4096)
-    except Exception as exc:  # noqa: BLE001
-        # Не печатаем str(exc): URL содержит токен бота; GitHub-лог не должен
-        # получить секрет даже в тексте ошибки.
-        code = getattr(exc, "code", None)
-        raise RuntimeError(
-            f"Telegram sendMessage failed ({type(exc).__name__}, HTTP {code})"
-        ) from None
-    try:
-        result = json.loads(raw)
-    except ValueError:
-        result = {}
-    if not result.get("ok"):
-        raise RuntimeError("Telegram sendMessage returned ok=false")
+    with urllib.request.urlopen(request, timeout=25) as response:
+        raw = response.read()
+    return json.loads(raw) if raw else {}
 
 
 def main() -> None:
@@ -113,6 +110,7 @@ def main() -> None:
     result = probe()
     now = _now()
     now_text = _iso(now)
+    assignee = os.environ.get("ALERT_ASSIGNEE", "").strip()
     detail = f"HTTP {result['status']}" if result["status"] is not None else result["error"]
     if not result["ok"]:
         detail = f"{detail}; {result['error']}".strip("; ")
@@ -123,13 +121,19 @@ def main() -> None:
         if previous_status == "down":
             down_since = _parse_iso(state.get("down_since"))
             since_text = f" с {_iso(down_since)}" if down_since else ""
-            send_telegram(
-                f"🟢 ФК «Элеватор»: /health/ снова отвечает 200 "
+            recovery_text = (
+                f"🟢 /health/ снова отвечает 200 "
                 f"({result['elapsed_ms']:.0f} мс). Недоступность{since_text} UTC "
                 f"завершилась. Время проверки: {now_text}. "
                 f"Внешний пробник GitHub Actions."
             )
+            issue_number = state.get("issue_number")
+            if issue_number:
+                _github_request("POST", f"/issues/{issue_number}/comments", {"body": recovery_text})
+                _github_request("PATCH", f"/issues/{issue_number}", {"state": "closed"})
             state.pop("down_since", None)
+            state.pop("issue_number", None)
+            state.pop("issue_url", None)
     else:
         failures = min(failures + 1, FAILURE_THRESHOLD)
         new_status = previous_status
@@ -137,13 +141,26 @@ def main() -> None:
             new_status = "down"
             if previous_status != "down":
                 state["down_since"] = now_text
-                send_telegram(
-                    f"🔴 ФК «Элеватор»: внешний пробник не видит "
-                    f"https://fc-elevator.ru/health/ ({detail}). "
-                    f"Неудачных проверок подряд: {failures}. "
-                    f"Время: {now_text} UTC. Проверка из GitHub Actions "
-                    f"(вне домашней сети и сети хостинга)."
+                body = (
+                    f"Внешний HTTP-пробник (GitHub Actions, вне домашней сети и сети "
+                    f"хостинга) не может проверить `https://fc-elevator.ru/health/`.\n\n"
+                    f"- Результат: `{detail}`\n"
+                    f"- Неудачных проверок подряд: **{failures}**\n"
+                    f"- Время: `{now_text}` UTC\n\n"
+                    f"Следующие проверки идут каждые 5 минут; при восстановлении "
+                    f"issue будет закрыто."
                 )
+                issue_payload: dict = {
+                    "title": f"🔴 fc-elevator.ru health check: недоступен ({now_text})",
+                    "body": body,
+                }
+                if assignee:
+                    issue_payload["assignees"] = [assignee]
+                    body += f"\n\n@{assignee}"
+                    issue_payload["body"] = body
+                issue = _github_request("POST", "/issues", issue_payload)
+                state["issue_number"] = issue.get("number")
+                state["issue_url"] = issue.get("html_url")
 
     state["status"] = new_status
     state["consecutive_failures"] = failures

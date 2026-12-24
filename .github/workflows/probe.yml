@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: fc-elevator-uptime-probe
@@ -20,11 +21,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Probe /health/ and alert Telegram
+      - name: Probe /health/ and create GitHub issue on failure
         env:
           PROBE_URL: "https://fc-elevator.ru/health/"
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+          ALERT_ASSIGNEE: "kam98789"
         run: python3 .github/scripts/probe.py
 
       - name: Commit state on change
